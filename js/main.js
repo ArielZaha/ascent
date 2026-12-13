@@ -1,0 +1,422 @@
+'use strict';
+// Game flow: title, chapters, rooms, questions, dialogue, deaths, room-clear and chapter-clear cards, menus, saving.
+
+const Settings = (() => {
+  const KEY = 'ascent.v2.settings';
+  const s = { music: 0.6, sfx: 0.8, shake: true, flashes: true, speed: 1, infStamina: false, infDash: false, touch: 'auto', grabMode: 'hold', timer: false };
+  try { Object.assign(s, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
+  s.save = () => { try { const { save, ...rest } = s; localStorage.setItem(KEY, JSON.stringify(rest)); } catch (e) {} };
+  return s;
+})();
+
+const $ = id => document.getElementById(id);
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+const STEP = 1 / 60;
+const fmtTime = s => { const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r < 10 ? '0' : ''}${r.toFixed(1)}`; };
+
+// ---------- Oru's portrait (16x16 pixel art) ----------
+const ORU = [
+  '................', '....W......W....', '...WWW....WWW...', '...WWWWWWWWWW...', '..WWWWWWWWWWWW..',
+  '..WWYYWWWWYYWW..', '..WYKYWWWWYKYW..', '..WWYYWOOWYYWW..', '..WWWWWOOWWWWW..', '..GWWWWWWWWWWG..',
+  '..WGWWGWWGWWGW..', '..WWWWWWWWWWWW..', '...WGWWGWWGWW...', '...WWWWWWWWWW...', '....WWW..WWW....', '....OO....OO....'];
+function drawOru(canvas, blink) {
+  const c = canvas.getContext('2d'), pal = { W: '#f4f2ff', G: '#a9a3cc', Y: '#ffd166', K: '#1a1530', O: '#e08a2e' };
+  c.clearRect(0, 0, 16, 16);
+  ORU.forEach((row, y) => [...row].forEach((ch, x) => {
+    let col = pal[ch]; if (!col) return;
+    if (blink && (ch === 'Y' || ch === 'K') && (y === 5 || y === 6 || y === 7)) col = y === 6 ? '#1a1530' : '#f4f2ff';
+    c.fillStyle = col; c.fillRect(x, y, 1, 1);
+  }));
+}
+
+const Game = {
+  state: 'title', time: 0, world: null, player: null, question: null, wipe: null,
+  firstTry: true, roomCount: 0, clearTimer: 0, saveTimer: 0, menuStack: [], dialog: null,
+  chapter: { deaths: 0, time: 0, lumens0: 0 }, pan: null,
+
+  start() {
+    Sound.startMusic();
+    this.roomCount = Bank.st.rooms;
+    this.hideAllPanels(); $('title').classList.add('hidden'); $('hud').classList.remove('hidden');
+    Renderer.hud = true; Renderer.resize();
+    this.state = 'play';
+    this.resetChapterStats();
+    this.loadRoom(true);
+  },
+  resetChapterStats() { this.chapter = { deaths: 0, time: 0, lumens0: Bank.lumenCount() }; },
+
+  // Build everything for room number `count` (without showing it yet).
+  prepare(count) {
+    const idx = count % TOTAL_ROOMS, def = ROOMS[idx], ch = chapterOf(idx), chi = CHAPTERS.indexOf(ch);
+    const question = Bank.nextQuestion();
+    const world = new World(def, question);
+    world.palIdx = chi === 0 ? Math.floor((idx - ch.first) / 4) : chi + 1;
+    return { count, idx, def, ch, chi, question, world, lap: Math.floor(count / TOTAL_ROOMS), num: ROMAN[idx - ch.first] };
+  },
+  showQuestion(prep) {
+    const card = $('def-card');
+    card.classList.remove('solved');
+    $('def-label').textContent = 'Find the word that means';
+    $('def-text').textContent = prep.question.target.def;
+    $('def-pos').textContent = posLabel(prep.question.target.pos);
+    $('def-pips').innerHTML = '';
+    card.classList.remove('pop'); void card.offsetWidth; card.classList.add('pop');
+  },
+  // Show the room's name and hints, and let Oru greet the player at the start of a chapter.
+  announce(prep) {
+    const { def, ch, chi, lap, num, idx } = prep;
+    $('room-name').textContent = `${ch.name} ${num} · ${def.name}` + (lap ? `  (lap ${lap + 1})` : '');
+    $('hint').textContent = def.hint; $('hint').classList.toggle('hidden', prep.count >= TOTAL_ROOMS * 2);
+    const ban = $('banner'); ban.innerHTML = `<small>${ch.name} · ${num}</small>${def.name}`;
+    ban.classList.remove('show'); void ban.offsetWidth; ban.classList.add('show');
+    const seenKey = `intro:${chi}:${lap}`;
+    if (idx === ch.first && !(Bank.st.seen || {})[seenKey]) {
+      Bank.st.seen = Bank.st.seen || {}; Bank.st.seen[seenKey] = true; Bank.save();
+      this.openDialog(lap === 0 ? ch.intro : [`${ch.name} again. Let's see what stuck.`], () => {});
+    }
+  },
+  loadRoom(first) {
+    const prep = this.prepare(this.roomCount);
+    this.question = prep.question; this.world = prep.world;
+    this.player = new Player(this.world, this.world.spawn.x, this.world.spawn.y);
+    this.firstTry = true; FX.reset(); this.pan = null;
+    Renderer.setPalette(prep.world.palIdx);
+    this.showQuestion(prep); this.updateHud();
+    this.wipe = { k: 1, x: this.player.cx, y: this.player.cy, dir: -1, speed: 2.6 };
+    if (!first) Sound.play('whoosh');
+    this.announce(prep);
+  },
+
+  updateHud() {
+    $('deaths').textContent = Bank.st.deaths;
+    $('streak').textContent = Bank.st.streak;
+    $('lumens').textContent = Bank.lumenCount();
+    const m = Bank.mastered();
+    $('mastery-text').textContent = `${m} / ${VOCAB.length}`;
+    $('mastery-bar').style.width = (m / VOCAB.length * 100) + '%';
+    $('timer').classList.toggle('hidden', !Settings.timer);
+  },
+
+  onLumen(l, hadBefore) { this.updateHud(); if (!hadBefore) this.toast('<b>Lumen found!</b> <span>It will light your way home.</span>', 'good', 2200); },
+
+  onGem(g) {
+    if (this.state !== 'play' || this.player.state === 'dead' || this.world.solved) return;
+    const target = this.question.target;
+    g.alive = false;
+    if (g.correct) {
+      Bank.answer(target.word, g.word, this.firstTry);
+      Bank.st.rooms = this.roomCount + 1; Bank.save();
+      FX.burst(g.x, g.y, 40, ['#fff4c9', '#ffd166', '#ffb648', '#fff'], 140, { g: 60 });
+      FX.freeze(0.1); FX.flash(0.2, '#fff2cc'); FX.shake(3, 0.2);
+      Sound.play('correct');
+      for (const e of this.world.ents) if (e.kind === 'lumen' && e.state === 'follow') e.collect();
+      this.world.solve(); Sound.play('gate');
+      // the question card turns into the answer, and the way out opens: no menu, just keep walking
+      const r = Bank.rec(target.word), card = $('def-card');
+      card.classList.add('solved');
+      $('def-label').textContent = this.firstTry ? (Bank.st.streak > 1 ? `First try! Streak ${Bank.st.streak}` : 'First try!') : 'Got it. This word will come back soon';
+      $('def-text').textContent = target.word;
+      $('def-pos').textContent = posLabel(target.pos) + ' · ' + target.def;
+      $('def-pips').innerHTML = Array.from({ length: MAX_BOX }, (_, i) => `<i class="${i < r.box ? 'on' : ''}"></i>`).join('');
+      card.classList.remove('pop'); void card.offsetWidth; card.classList.add('pop');
+      this.toast('<b>The way is open.</b> <span>Walk through the glowing doorway on the right.</span>', 'good', 3200);
+      this.updateHud();
+    } else {
+      Bank.answer(target.word, g.word, false);
+      this.firstTry = false;
+      FX.burst(g.x, g.y, 24, ['#ff8a8a', '#ffd166', '#fff'], 110, { g: 200 });
+      Sound.play('shatter'); setTimeout(() => Sound.play('wrong'), 80);
+      this.toast(`<b>${g.word}</b> <span>(${posLabel(g.entry.pos)})</span> means: ${g.entry.def}`);
+      this.player.die(Math.sign(this.player.cx - g.x) || 1, -1);
+      this.updateHud();
+    }
+  },
+
+  toast(html, kind = '', ms = 5200) {
+    const t = $('toast'); t.innerHTML = html; t.className = kind; void t.offsetWidth; t.classList.add('show');
+    clearTimeout(this.toastTimer); this.toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+  },
+
+  respawn() {
+    Bank.st.deaths++; this.chapter.deaths++; Bank.save();
+    this.world.resetEntities(); FX.reset();
+    this.player = new Player(this.world, this.world.spawn.x, this.world.spawn.y);
+    this.wipe = { k: 1, x: this.player.cx, y: this.player.cy, dir: -1, speed: 3.2 };
+    Sound.play('respawn'); this.updateHud();
+  },
+
+  // The player reached the open doorway: walk on into the next room.
+  reachExit() {
+    const ch = chapterOf(this.roomCount % TOTAL_ROOMS);
+    if (this.roomCount % TOTAL_ROOMS === ch.first + ch.count - 1) this.chapterComplete(ch);
+    else this.beginPan();
+  },
+  beginPan() {
+    const from = this.world, p = this.player;
+    const prep = this.prepare(this.roomCount + 1);
+    const dy = (from.exitRow - prep.def.spawn[1]) * TILE;
+    p.setDuck(false); p.y = (from.exitRow + 1) * TILE - p.h; p.vy = 0; p.vx = 0; p.facing = 1; p.state = 'normal'; p.onGround = true;
+    const endX = VIEW_W + prep.world.spawn.x;
+    this.pan = {
+      from, to: prep.world, prep, dy, k: 0, t: 0, dur: 1.15, startX: p.x, endX,
+      fromBg: Renderer.cur, toBg: Renderer.getBg(prep.world.palIdx),
+      parA: (p.cx - VIEW_W / 2) / VIEW_W, parB: (prep.world.spawn.x + 4 - VIEW_W / 2) / VIEW_W,
+      parYA: (p.cy - VIEW_H / 2) / VIEW_H, parYB: (prep.world.spawn.y + 5 - VIEW_H / 2 + dy) / VIEW_H,
+    };
+    this.state = 'pan'; this.showQuestion(prep);
+    Sound.play('whoosh');
+  },
+  tickPan(dt) {
+    const pan = this.pan, p = this.player;
+    pan.t += dt; const u = Math.min(1, pan.t / pan.dur);
+    pan.k = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;          // smooth camera move
+    const w = Math.min(1, pan.t / (pan.dur * 0.75)), e = Math.sin(w * Math.PI / 2); // walking eases to a stop
+    const nx = pan.startX + (pan.endX - pan.startX) * e;
+    p.vx = (nx - p.x) / dt; p.x = nx; p.t += dt; p.vy = 0; p.onGround = true; p.state = 'normal';
+    p.updateHair(dt);
+    if (Math.abs(p.vx) > 20 && Math.floor(p.t * 5) !== Math.floor((p.t - dt) * 5)) Sound.play('step');
+    pan.to.update(dt, null); FX.update(dt);
+    if (u >= 1) this.finishPan();
+  },
+  finishPan() {
+    const pan = this.pan, old = this.player;
+    this.roomCount++; this.question = pan.prep.question; this.world = pan.to;
+    const np = new Player(this.world, this.world.spawn.x, this.world.spawn.y);
+    np.spawnTimer = 0; np.facing = 1; np.hair = old.hair.map(h => ({ x: h.x - VIEW_W, y: h.y - pan.dy }));
+    this.player = np; this.pan = null; this.state = 'play'; this.firstTry = true;
+    Renderer.setPalette(pan.to.palIdx); FX.reset();
+    this.updateHud(); this.announce(pan.prep);
+  },
+
+  chapterComplete(ch) {
+    this.state = 'chapter';
+    const rooms = ROOMS.slice(ch.first, ch.first + ch.count);
+    const lumTotal = rooms.reduce((n, r) => n + r.rects.filter(x => x[0] === 'L').length, 0);
+    const lumGot = rooms.reduce((n, r) => n + r.rects.filter(x => x[0] === 'L').filter((x, i) => Bank.hasLumen(r.name + '#' + i)).length, 0);
+    $('cc-name').textContent = ch.name;
+    $('cc-stats').innerHTML = [['Deaths', this.chapter.deaths], ['Time', fmtTime(this.chapter.time)], ['Lumens', `${lumGot} / ${lumTotal}`], ['Words mastered', `${Bank.mastered()} / ${VOCAB.length}`]]
+      .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('');
+    $('chapter-clear').classList.remove('hidden');
+    Sound.play('chapter');
+    this.ccTimer = 0;
+  },
+  closeChapter() {
+    $('chapter-clear').classList.add('hidden');
+    const ch = chapterOf(this.roomCount % TOTAL_ROOMS);
+    this.openDialog(ch.outro, () => { this.resetChapterStats(); this.beginPan(); });
+  },
+
+  // ---------- dialogue ----------
+  openDialog(lines, done) {
+    this.dialog = { lines, i: 0, chars: 0, done, prev: this.state, blink: 0 };
+    this.state = 'dialog'; $('dialog').classList.remove('hidden');
+    this.renderDialog();
+  },
+  renderDialog() {
+    const d = this.dialog, line = d.lines[d.i];
+    $('dlg-text').textContent = line.slice(0, Math.floor(d.chars));
+    $('dlg-more').classList.toggle('hidden', d.chars < line.length);
+  },
+  tickDialog(dt) {
+    const d = this.dialog, line = d.lines[d.i];
+    if (d.chars < line.length) {
+      const before = Math.floor(d.chars); d.chars = Math.min(line.length, d.chars + dt * 45);
+      if (Math.floor(d.chars) !== before && Math.floor(d.chars) % 2 === 0 && line[before] !== ' ') Sound.play('blip');
+    }
+    d.blink += dt; drawOru($('dlg-face'), (d.blink % 3) > 2.85);
+    const P = Input.pressed;
+    if (P.jump || P.confirm || P.dash || this.dialogTap) {
+      this.dialogTap = false;
+      if (d.chars < line.length) d.chars = line.length;
+      else if (++d.i >= d.lines.length) { $('dialog').classList.add('hidden'); this.state = d.prev === 'dialog' ? 'play' : d.prev; this.dialog = null; Sound.play('select'); return d.done && d.done(); }
+      else d.chars = 0;
+    }
+    this.renderDialog();
+  },
+
+  tick(dt) {
+    this.time += dt;
+    if (this.wipe) {
+      const w = this.wipe; w.k += w.dir * w.speed * dt;
+      if (w.dir > 0 && w.k >= 1) { w.k = 1; const fn = w.then; w.then = null; if (fn) fn(); else this.wipe = null; }
+      else if (w.dir < 0 && w.k <= 0) this.wipe = null;
+    }
+    if (this.state === 'title') { FX.update(dt); return; }
+    if (this.state === 'paused') return;
+    if (this.state === 'dialog') { this.tickDialog(dt); FX.update(dt); return; }
+    if (this.state === 'chapter') {
+      this.ccTimer += dt;
+      if (this.ccTimer > 1 && (Input.pressed.jump || Input.pressed.confirm)) { Sound.play('confirm'); this.closeChapter(); }
+      return;
+    }
+    if (this.state === 'pan') { this.tickPan(dt); return; }
+    if (this.state === 'play' && Input.pressed.pause) return this.pause();
+
+    const p = this.player;
+    if (FX.freezeTime > 0) { // freeze frames: keep buffered presses so nothing typed during them is lost
+      FX.freezeTime -= dt;
+      if (p && Input.pressed.jump) p.jumpBuf = PHYS.BUFFER;
+      if (p && Input.pressed.dash) p.dashBuf = PHYS.DASH_BUFFER;
+      return;
+    }
+    if (this.state === 'play') {
+      Bank.st.time += dt; this.chapter.time += dt;
+      if (Settings.timer) $('timer').textContent = fmtTime(this.chapter.time);
+      if ((this.saveTimer += dt) > 5) { this.saveTimer = 0; Bank.save(); }
+      p.update(dt);
+      if (p.state === 'dead' && p.deadTimer > 0.65 && !this.wipe) {
+        this.wipe = { k: 0, x: p.cx, y: p.cy, dir: 1, speed: 4, then: () => this.respawn() };
+      }
+      if (this.world.solved && p.state === 'normal' && p.onGround && p.x + p.w >= VIEW_W - 1) this.reachExit();
+      const busy = p.state === 'dash' ? 1 : Math.min(1, Math.hypot(p.vx, p.vy) / 200);
+      Sound.setIntensity(busy * 0.6 + (this.roomCount % TOTAL_ROOMS) / TOTAL_ROOMS * 0.4);
+    }
+    this.world.update(dt, p);
+    FX.update(dt);
+  },
+
+  // ---------- menus ----------
+  pause() {
+    if (this.state !== 'play') return;
+    this.state = 'paused'; Sound.play('select'); this.openPanel('pause');
+  },
+  resume() { this.hideAllPanels(); this.state = 'play'; },
+  hideAllPanels() { document.querySelectorAll('.panel').forEach(p => p.classList.add('hidden')); this.menuStack = []; },
+  openPanel(id) {
+    document.querySelectorAll('.panel').forEach(p => p.classList.add('hidden'));
+    this.menuStack.push(id); const el = $(id); el.classList.remove('hidden');
+    if (id === 'journal') this.fillJournal();
+    if (id === 'settings') this.syncSettings();
+    this.select(el.querySelector('.item'));
+  },
+  back() {
+    this.menuStack.pop(); const prev = this.menuStack.pop();
+    if (prev) this.openPanel(prev);
+    else if (this.state === 'paused') this.resume();
+    else { this.hideAllPanels(); this.select($('title').querySelector('.item')); }
+    Sound.play('select');
+  },
+  activeMenu() {
+    const open = [...document.querySelectorAll('.panel')].find(p => !p.classList.contains('hidden'));
+    if (open) return open;
+    return this.state === 'title' ? $('title') : null;
+  },
+  select(el) {
+    if (!el) return;
+    document.querySelectorAll('.item.sel').forEach(e => e.classList.remove('sel'));
+    el.classList.add('sel'); this.sel = el;
+    el.scrollIntoView && el.scrollIntoView({ block: 'nearest' });
+  },
+  menuInput() {
+    const menu = this.activeMenu(); if (!menu) return;
+    const items = [...menu.querySelectorAll('.item')].filter(e => e.offsetParent !== null);
+    if (!items.length) { if (Input.pressed.back || Input.pressed.pause) this.back(); return; }
+    let i = items.indexOf(this.sel); if (i < 0) { this.select(items[0]); i = 0; }
+    const P = Input.pressed;
+    if (P.down) { this.select(items[(i + 1) % items.length]); Sound.play('select'); }
+    if (P.up) { this.select(items[(i - 1 + items.length) % items.length]); Sound.play('select'); }
+    if ((P.left || P.right) && this.sel.dataset.adjust) { this.adjust(this.sel.dataset.adjust, P.right ? 1 : -1); Sound.play('select'); }
+    if (P.confirm && !this.sel.dataset.adjust) { Sound.play('confirm'); this.sel.click(); }
+    else if (P.confirm && this.sel.dataset.adjust) { this.adjust(this.sel.dataset.adjust, 1); Sound.play('select'); }
+    if ((P.back || P.pause) && menu.id !== 'title') this.back();
+  },
+
+  // ---------- settings ----------
+  adjust(key, d) {
+    const S = Settings;
+    if (key === 'music' || key === 'sfx') S[key] = Math.round(Math.max(0, Math.min(1, S[key] + d * 0.1)) * 10) / 10;
+    else if (key === 'speed') { const v = [0.5, 0.6, 0.7, 0.8, 0.9, 1]; let i = v.indexOf(S.speed); i = Math.max(0, Math.min(v.length - 1, (i < 0 ? v.length - 1 : i) + d)); S.speed = v[i]; }
+    else if (key === 'touch') { const v = ['auto', 'on', 'off']; S.touch = v[(v.indexOf(S.touch) + (d > 0 ? 1 : 2)) % 3]; applyTouch(); }
+    else if (key === 'grabMode') S.grabMode = S.grabMode === 'hold' ? 'toggle' : 'hold';
+    else S[key] = !S[key];
+    Sound.settings.music = S.music; Sound.settings.sfx = S.sfx; Sound.applyVolumes();
+    S.save(); this.syncSettings(); this.updateHud();
+  },
+  syncSettings() {
+    const S = Settings, bar = v => `<span class="meter"><i style="width:${v * 100}%"></i></span>`, on = v => v ? 'On' : 'Off';
+    const set = (k, html) => { const el = document.querySelector(`[data-adjust="${k}"] .val`); if (el) el.innerHTML = html; };
+    set('music', bar(S.music)); set('sfx', bar(S.sfx));
+    set('shake', on(S.shake)); set('flashes', on(S.flashes)); set('timer', on(S.timer));
+    set('speed', Math.round(S.speed * 100) + '%'); set('grabMode', S.grabMode === 'hold' ? 'Hold' : 'Toggle');
+    set('infStamina', on(S.infStamina)); set('infDash', on(S.infDash));
+    set('touch', { auto: 'Auto', on: 'On', off: 'Off' }[S.touch]);
+  },
+
+  fillJournal() {
+    const st = Bank.st, acc = st.correct + st.wrong ? Math.round(st.correct / (st.correct + st.wrong) * 100) : 0;
+    const mins = Math.floor(st.time / 60);
+    const lumTotal = ROOMS.reduce((n, r) => n + r.rects.filter(x => x[0] === 'L').length, 0);
+    $('j-stats').innerHTML = [['Mastered', `${Bank.mastered()}/${VOCAB.length}`], ['Accuracy', acc + '%'], ['Best streak', st.best],
+      ['Rooms', st.rooms], ['Lumens', `${Bank.lumenCount()}/${lumTotal}`], ['Deaths', st.deaths], ['Time', mins < 60 ? mins + 'm' : Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm']]
+      .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('');
+    const sorted = VOCAB.slice().sort((a, b) => Bank.rec(b.word).box - Bank.rec(a.word).box || a.word.localeCompare(b.word));
+    $('j-list').innerHTML = sorted.map(v => {
+      const r = Bank.rec(v.word), cls = r.box >= MASTER_BOX ? 'm' : (r.seen ? 's' : 'u');
+      const pips = Array.from({ length: MAX_BOX }, (_, i) => `<i class="${i < r.box ? 'on' : ''}"></i>`).join('');
+      return `<div class="jw ${cls}"><div class="jh"><b>${v.word}</b><span class="pips">${pips}</span></div>
+        <em>${posLabel(v.pos)}</em><p>${v.def}</p></div>`;
+    }).join('');
+  },
+};
+
+// ---------- touch controls ----------
+function applyTouch() {
+  const want = Settings.touch === 'on' || (Settings.touch === 'auto' && (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && !window.matchMedia('(pointer: fine)').matches);
+  $('touch').classList.toggle('hidden', !want);
+}
+
+// ---------- boot ----------
+function boot() {
+  Renderer.init($('screen'));
+  Input.bindTouch($('touch')); applyTouch();
+  Sound.settings.music = Settings.music; Sound.settings.sfx = Settings.sfx;
+  const cont = Bank.st.rooms > 0;
+  $('btn-play').querySelector('span').textContent = cont ? 'Continue climb' : 'Begin the climb';
+  $('title-progress').textContent = cont
+    ? `${Bank.mastered()} of ${VOCAB.length} words mastered · ${Bank.st.rooms} room${Bank.st.rooms === 1 ? '' : 's'} climbed · ${Bank.lumenCount()} lumens`
+    : `${VOCAB.length} words to master · ${TOTAL_ROOMS} rooms · 3 chapters`;
+  drawOru($('title-oru'), false);
+
+  const on = (id, fn) => $(id).addEventListener('click', e => { Sound.init(); fn(e); });
+  on('btn-play', () => Game.start());
+  on('btn-journal', () => Game.openPanel('journal'));
+  on('btn-settings', () => Game.openPanel('settings'));
+  on('btn-how', () => Game.openPanel('how'));
+  on('p-resume', () => Game.resume());
+  on('p-restart', () => { Game.resume(); Game.player.die(0, -1); });
+  on('p-journal', () => Game.openPanel('journal'));
+  on('p-settings', () => Game.openPanel('settings'));
+  on('p-quit', () => location.reload());
+  document.querySelectorAll('.back').forEach(b => b.addEventListener('click', () => Game.back()));
+  document.querySelectorAll('[data-adjust]').forEach(el => el.addEventListener('click', e => {
+    const r = el.getBoundingClientRect(); Game.adjust(el.dataset.adjust, (e.clientX - r.left) < r.width * 0.35 ? -1 : 1);
+  }));
+  $('btn-reset').addEventListener('click', () => {
+    const b = $('btn-reset');
+    if (b.dataset.armed) { Bank.reset(); location.reload(); }
+    else { b.dataset.armed = '1'; b.querySelector('span').textContent = 'Press again to erase everything'; }
+  });
+  $('chapter-clear').addEventListener('click', () => { if (Game.state === 'chapter' && Game.ccTimer > 0.6) Game.closeChapter(); });
+  $('dialog').addEventListener('pointerdown', () => { Game.dialogTap = true; });
+  $('pause-btn').addEventListener('click', () => Game.pause());
+  document.querySelectorAll('.item').forEach(el => el.addEventListener('mouseenter', () => Game.select(el)));
+  window.addEventListener('pointerdown', () => Sound.init(), { once: true });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) Game.pause(); });
+  Game.select($('btn-play'));
+
+  let acc = 0, last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    acc += dt * (['play', 'pan'].includes(Game.state) ? Settings.speed : 1);
+    while (acc >= STEP) {
+      Input.update();
+      if (Game.state === 'title' || Game.state === 'paused') Game.menuInput();
+      Game.tick(STEP);
+      acc -= STEP;
+    }
+    Renderer.frame(Game);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+}
+window.addEventListener('load', boot);

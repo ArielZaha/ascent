@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0e0a24">
+<title>Ascent · a word-climbing adventure</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800&family=Pixelify+Sans:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="screen"></canvas>
+
+<!-- In-game HUD -->
+<div id="hud" class="hidden">
+  <div class="hud-side left">
+    <div id="room-name"></div>
+    <div class="chips">
+      <span class="chip" title="Deaths"><svg viewBox="0 0 10 10"><path d="M2 1h6v1h1v4H8v1H7v2H3V7H2V6H1V2h1z" fill="currentColor"/><path d="M3 3h1v2H3zM6 3h1v2H6z" fill="#0e0a24"/></svg><b id="deaths">0</b></span>
+      <span class="chip lumen" title="Lumens found"><svg viewBox="0 0 10 10"><path d="M1 3h3v3H1zM6 3h3v3H6z" fill="#fff3b0"/><path d="M4 2h2v6H4z" fill="currentColor"/></svg><b id="lumens">0</b></span>
+      <span class="chip streak" title="First-try streak"><svg viewBox="0 0 10 10"><path d="M5 0l1 3 3 1-2 2 1 4-3-2-3 2 1-4-2-2 3-1z" fill="currentColor"/></svg><b id="streak">0</b></span>
+    </div>
+  </div>
+  <div id="def-card">
+    <div class="def-label" id="def-label">Find the word that means</div>
+    <div id="def-text"></div>
+    <div id="def-pos"></div>
+    <div id="def-pips" class="pips"></div>
+  </div>
+  <div class="hud-side right">
+    <div id="timer" class="hidden">0:00.0</div>
+    <div class="m-label">Mastered <b id="mastery-text"></b></div>
+    <div class="m-bar"><i id="mastery-bar"></i></div>
+    <button id="pause-btn" aria-label="Pause"><span></span><span></span></button>
+  </div>
+  <div id="rotate">Turn your phone sideways for a bigger view</div>
+</div>
+
+<div id="banner"></div>
+<div id="toast"></div>
+<div id="hint" class="hidden"></div>
+
+<!-- Oru's dialogue -->
+<div id="dialog" class="hidden">
+  <div class="dlg-box">
+    <canvas id="dlg-face" width="16" height="16"></canvas>
+    <div class="dlg-body"><div class="dlg-name">Oru</div><div id="dlg-text"></div></div>
+    <div id="dlg-more">▼</div>
+  </div>
+</div>
+
+<!-- Chapter complete -->
+<div id="chapter-clear" class="hidden">
+  <div class="card">
+    <div class="clear-top">Chapter complete</div>
+    <div id="cc-name"></div>
+    <div id="cc-stats"></div>
+    <div class="press">Press <kbd>Jump</kbd> to continue</div>
+  </div>
+</div>
+
+<!-- Title -->
+<div id="title">
+  <canvas id="title-oru" width="16" height="16"></canvas>
+  <div class="logo-wrap">
+    <h1 class="logo">ASCENT</h1>
+    <div class="tagline">a word-climbing adventure</div>
+  </div>
+  <div class="menu">
+    <div class="item" id="btn-play" role="button"><span>Begin the climb</span></div>
+    <div class="item" id="btn-journal" role="button"><span>Word journal</span></div>
+    <div class="item" id="btn-how" role="button"><span>How to play</span></div>
+    <div class="item" id="btn-settings" role="button"><span>Settings</span></div>
+  </div>
+  <div id="title-progress"></div>
+  <div class="title-keys"><kbd>↑</kbd><kbd>↓</kbd> choose · <kbd>Enter</kbd> select</div>
+</div>
+
+<!-- Pause -->
+<div id="pause" class="panel hidden">
+  <div class="sheet small">
+    <h2>Paused</h2>
+    <div class="menu">
+      <div class="item" id="p-resume" role="button"><span>Resume</span></div>
+      <div class="item" id="p-restart" role="button"><span>Restart room</span></div>
+      <div class="item" id="p-journal" role="button"><span>Word journal</span></div>
+      <div class="item" id="p-settings" role="button"><span>Settings</span></div>
+      <div class="item" id="p-quit" role="button"><span>Back to title</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- Journal -->
+<div id="journal" class="panel hidden">
+  <div class="sheet wide">
+    <h2>Word journal</h2>
+    <div id="j-stats"></div>
+    <div class="legend"><span class="lg m">Mastered</span><span class="lg s">Learning</span><span class="lg u">Not met yet</span></div>
+    <div id="j-list"></div>
+    <div class="menu row"><div class="item back" role="button"><span>Back</span></div></div>
+  </div>
+</div>
+
+<!-- Settings -->
+<div id="settings" class="panel hidden">
+  <div class="sheet">
+    <h2>Settings</h2>
+    <div class="menu">
+      <div class="item opt" data-adjust="music" role="button"><span>Music</span><span class="val"></span></div>
+      <div class="item opt" data-adjust="sfx" role="button"><span>Sound effects</span><span class="val"></span></div>
+      <div class="item opt" data-adjust="shake" role="button"><span>Screen shake</span><span class="val"></span></div>
+      <div class="item opt" data-adjust="flashes" role="button"><span>Screen flashes</span><span class="val"></span></div>
+      <div class="item opt" data-adjust="touch" role="button"><span>Touch controls</span><span class="val"></span></div>
+      <div class="item opt" data-adjust="grabMode" role="button"><span>Grab button</span><span class="val"></span></div>
+      <div class="item opt" data-adjust="timer" role="button"><span>Speedrun timer</span><span class="val"></span></div>
+      <div class="group-label">Assist mode</div>
+      <div class="item opt" data-adjust="speed" role="button"><span>Game speed</span><span class="val"></span></div>
+      <div class="item opt" data-adjust="infStamina" role="button"><span>Endless climbing</span><span class="val"></span></div>
+      <div class="item opt" data-adjust="infDash" role="button"><span>Endless dashes</span><span class="val"></span></div>
+      <div class="item danger" id="btn-reset" role="button"><span>Erase all progress</span></div>
+      <div class="item back" role="button"><span>Back</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- How to play -->
+<div id="how" class="panel hidden">
+  <div class="sheet">
+    <h2>How to play</h2>
+    <p class="lead">Each room shows a definition. Three golden crystals float around it, each with a word. Climb to the one that matches, then walk out through the doorway that opens.
+      A wrong crystal shatters and shows you what <i>that</i> word means. Words you get right on the first try move up in memory;
+      the ones you miss come back more often until they stick.</p>
+    <div class="keys">
+      <div><span>Move</span><kbd>←</kbd><kbd>→</kbd> or <kbd>A</kbd><kbd>D</kbd></div>
+      <div><span>Jump</span><kbd>C</kbd> <kbd>Space</kbd> <kbd>K</kbd></div>
+      <div><span>Dash</span><kbd>X</kbd> <kbd>J</kbd> <kbd>Shift</kbd> + any direction</div>
+      <div><span>Grab / climb</span>hold <kbd>Z</kbd> <kbd>L</kbd> <kbd>V</kbd> + <kbd>↑</kbd><kbd>↓</kbd></div>
+      <div><span>Crouch</span>hold <kbd>↓</kbd> on the ground</div>
+      <div><span>Pause</span><kbd>Esc</kbd> <kbd>P</kbd></div>
+    </div>
+    <ul class="tips">
+      <li>Your hair is <b class="red">red</b> when you have a dash, <b class="blue">blue</b> when it is spent, <b class="pink">pink</b> with two. Touch the ground to get it back.</li>
+      <li>The smooth, glassy walls at the edge of every room are too slick to grab. Real rock is not.</li>
+      <li>Find the right word and the glowing doorway on the right opens. Walk through and the next room scrolls in. Dying only sends you back to the start of the room you are in.</li>
+      <li>Hold jump longer to jump higher. Hold <kbd>↓</kbd> while falling to fall faster.</li>
+      <li><b>Super jump:</b> dash sideways along the ground, then jump: a long, fast leap.</li>
+      <li><b>Wavedash:</b> dash diagonally down into the ground, then jump while sliding: a low, very fast leap. Slides also fit under low gaps.</li>
+      <li><b>Wall bounce:</b> dash straight up beside a wall, then jump: a huge bounce off it.</li>
+      <li>Jump off a moving block while it's fast and it flings you. Glowing moths (lumens) are optional: carry one to solid ground to keep it.</li>
+      <li>Climbing tires you out (you flash red). Jumping off walls without grabbing costs nothing.</li>
+      <li>Gamepads work too. Assist mode in Settings can slow the game down.</li>
+    </ul>
+    <div class="menu row"><div class="item back" role="button"><span>Back</span></div></div>
+  </div>
+</div>
+
+<!-- Touch controls -->
+<div id="touch" class="hidden">
+  <div class="stick" data-act="stick"><div class="nub"></div></div>
+  <div class="tbtns">
+    <div class="tb grab" data-act="grab">GRAB</div>
+    <div class="tb dash" data-act="dash">DASH</div>
+    <div class="tb jump" data-act="jump">JUMP</div>
+  </div>
+</div>
+
+<script src="js/words.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/input.js"></script>
+<script src="js/levels.js"></script>
+<script src="js/entities.js"></script>
+<script src="js/world.js"></script>
+<script src="js/player.js"></script>
+<script src="js/render.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
