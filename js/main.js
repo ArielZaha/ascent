@@ -91,21 +91,43 @@ const Game = {
     $('deaths').textContent = Bank.st.deaths;
     $('streak').textContent = Bank.st.streak;
     $('lumens').textContent = Bank.lumenCount();
+    $('coins').textContent = Bank.st.coins;
     const m = Bank.mastered();
     $('mastery-text').textContent = `${m} / ${VOCAB.length}`;
     $('mastery-bar').style.width = (m / VOCAB.length * 100) + '%';
     $('timer').classList.toggle('hidden', !Settings.timer);
   },
 
-  onLumen(l, hadBefore) { this.updateHud(); if (!hadBefore) this.toast('<b>Lumen found!</b> <span>It will light your way home.</span>', 'good', 2200); },
+  onLumen(l, hadBefore) {
+    if (!hadBefore) { this.gain(20); this.toast('<b>Lumen found!</b> <span>+20 shards. It will light your way home.</span>', 'good', 2600); }
+    this.updateHud();
+  },
+
+  // ---------- shards ----------
+  gain(n) {
+    if (n <= 0) return;
+    Bank.addCoins(n); this.updateHud();
+    const pop = $('coin-pop'); pop.textContent = '+' + n; pop.classList.remove('show'); void pop.offsetWidth; pop.classList.add('show');
+    const chip = pop.parentElement; chip.classList.remove('bump'); void chip.offsetWidth; chip.classList.add('bump');
+    Sound.play('coin');
+  },
+  availableSkins() { return new Set(Skins.list.filter(s => !Skins.owned(s.id) && Skins.unlocked(s)).map(s => s.id)); },
 
   onGem(g) {
     if (this.state !== 'play' || this.player.state === 'dead' || this.world.solved) return;
     const target = this.question.target;
     g.alive = false;
     if (g.correct) {
+      const boxBefore = Bank.rec(target.word).box, availBefore = this.availableSkins();
       Bank.answer(target.word, g.word, this.firstTry);
-      Bank.st.rooms = this.roomCount + 1; Bank.save();
+      Bank.st.rooms = Math.max(Bank.st.rooms, this.roomCount + 1); Bank.save();
+      // shards: 10 for the room, +5 first try, +1 per streak step (up to 5), +15 for a newly mastered word
+      const parts = [['room', 10]];
+      if (this.firstTry) { parts.push(['first try', 5]); const sb = Math.min(5, Bank.st.streak); if (sb > 1) parts.push(['streak', sb]); }
+      if (boxBefore < MASTER_BOX && Bank.rec(target.word).box >= MASTER_BOX) parts.push(['word mastered', 15]);
+      const earned = parts.reduce((n, [, v]) => n + v, 0);
+      this.gain(earned);
+      const fresh = [...this.availableSkins()].filter(id => !availBefore.has(id)).map(id => Skins.byId(id).name);
       FX.burst(g.x, g.y, 40, ['#fff4c9', '#ffd166', '#ffb648', '#fff'], 140, { g: 60 });
       FX.freeze(0.1); FX.flash(0.2, '#fff2cc'); FX.shake(3, 0.2);
       Sound.play('correct');
@@ -119,7 +141,7 @@ const Game = {
       $('def-pos').textContent = posLabel(target.pos) + ' · ' + target.def;
       $('def-pips').innerHTML = Array.from({ length: MAX_BOX }, (_, i) => `<i class="${i < r.box ? 'on' : ''}"></i>`).join('');
       card.classList.remove('pop'); void card.offsetWidth; card.classList.add('pop');
-      this.toast('<b>The way is open.</b> <span>Walk through the glowing doorway on the right.</span>', 'good', 3200);
+      this.toast(`<b>+${earned} shards</b> <span>(${parts.map(([k, v]) => `${v} ${k}`).join(' · ')})</span><br>The way is open: walk through the glowing doorway.` + (fresh.length ? `<br><b>New skin available: ${fresh.join(', ')}</b> <span>(Skin shop in the pause menu)</span>` : ''), 'good', fresh.length ? 5200 : 3800);
       this.updateHud();
     } else {
       Bank.answer(target.word, g.word, false);
@@ -194,7 +216,8 @@ const Game = {
     const lumTotal = rooms.reduce((n, r) => n + r.rects.filter(x => x[0] === 'L').length, 0);
     const lumGot = rooms.reduce((n, r) => n + r.rects.filter(x => x[0] === 'L').filter((x, i) => Bank.hasLumen(r.name + '#' + i)).length, 0);
     $('cc-name').textContent = ch.name;
-    $('cc-stats').innerHTML = [['Deaths', this.chapter.deaths], ['Time', fmtTime(this.chapter.time)], ['Lumens', `${lumGot} / ${lumTotal}`], ['Words mastered', `${Bank.mastered()} / ${VOCAB.length}`]]
+    this.gain(50);
+    $('cc-stats').innerHTML = [['Shards earned', '+50'], ['Deaths', this.chapter.deaths], ['Time', fmtTime(this.chapter.time)], ['Lumens', `${lumGot} / ${lumTotal}`], ['Words mastered', `${Bank.mastered()} / ${VOCAB.length}`]]
       .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join('');
     $('chapter-clear').classList.remove('hidden');
     Sound.play('chapter');
@@ -263,7 +286,7 @@ const Game = {
       Bank.st.time += dt; this.chapter.time += dt;
       if (Settings.timer) $('timer').textContent = fmtTime(this.chapter.time);
       if ((this.saveTimer += dt) > 5) { this.saveTimer = 0; Bank.save(); }
-      p.update(dt);
+      p.update(dt); Skins.emit(p, dt);
       if (p.state === 'dead' && p.deadTimer > 0.65 && !this.wipe) {
         this.wipe = { k: 0, x: p.cx, y: p.cy, dir: 1, speed: 4, then: () => this.respawn() };
       }
@@ -286,6 +309,7 @@ const Game = {
     document.querySelectorAll('.panel').forEach(p => p.classList.add('hidden'));
     this.menuStack.push(id); const el = $(id); el.classList.remove('hidden');
     if (id === 'journal') this.fillJournal();
+    if (id === 'shop') this.buildShop();
     if (id === 'settings') this.syncSettings();
     this.select(el.querySelector('.item'));
   },
@@ -313,8 +337,9 @@ const Game = {
     if (!items.length) { if (Input.pressed.back || Input.pressed.pause) this.back(); return; }
     let i = items.indexOf(this.sel); if (i < 0) { this.select(items[0]); i = 0; }
     const P = Input.pressed;
-    if (P.down) { this.select(items[(i + 1) % items.length]); Sound.play('select'); }
-    if (P.up) { this.select(items[(i - 1 + items.length) % items.length]); Sound.play('select'); }
+    const grid = this.sel.classList.contains('skin');
+    if (P.down || (grid && P.right)) { this.select(items[(i + 1) % items.length]); Sound.play('select'); }
+    if (P.up || (grid && P.left)) { this.select(items[(i - 1 + items.length) % items.length]); Sound.play('select'); }
     if ((P.left || P.right) && this.sel.dataset.adjust) { this.adjust(this.sel.dataset.adjust, P.right ? 1 : -1); Sound.play('select'); }
     if (P.confirm && !this.sel.dataset.adjust) { Sound.play('confirm'); this.sel.click(); }
     else if (P.confirm && this.sel.dataset.adjust) { this.adjust(this.sel.dataset.adjust, 1); Sound.play('select'); }
@@ -340,6 +365,50 @@ const Game = {
     set('speed', Math.round(S.speed * 100) + '%'); set('grabMode', S.grabMode === 'hold' ? 'Hold' : 'Toggle');
     set('infStamina', on(S.infStamina)); set('infDash', on(S.infDash));
     set('touch', { auto: 'Auto', on: 'On', off: 'Off' }[S.touch]);
+  },
+
+  // ---------- skin shop ----------
+  buildShop() {
+    const grid = $('skin-grid');
+    if (!grid.children.length) {
+      grid.innerHTML = Skins.list.map(s => `<div class="item skin" role="button" data-id="${s.id}">
+        <canvas width="36" height="36"></canvas><div class="sk-name">${s.name}</div><div class="sk-desc">${s.desc}</div><div class="sk-state"></div></div>`).join('');
+    }
+    $('shop-msg').textContent = ''; $('shop-msg').className = '';
+    this.refreshShop();
+  },
+  refreshShop() {
+    $('shop-coins').textContent = Bank.st.coins;
+    for (const el of $('skin-grid').children) {
+      const s = Skins.byId(el.dataset.id), st = el.querySelector('.sk-state'), owned = Skins.owned(s.id), eq = Bank.st.skin === s.id;
+      const lack = Skins.lacking(s);
+      el.classList.toggle('locked', !owned && lack.length > 0);
+      el.querySelector('.sk-lock') && el.querySelector('.sk-lock').remove();
+      if (!owned && lack.length) el.insertAdjacentHTML('afterbegin', '<span class="sk-lock">🔒</span>');
+      if (eq) { st.className = 'sk-state equipped'; st.textContent = '✓ Equipped'; }
+      else if (owned) { st.className = 'sk-state own'; st.textContent = 'Equip'; }
+      else if (lack.length) { st.className = 'sk-state need'; st.innerHTML = lack.join('<br>') + `<br>Price: ${s.price} shards`; }
+      else if (Bank.st.coins >= s.price) { st.className = 'sk-state buy'; st.textContent = `Buy · ${s.price} shards`; }
+      else { st.className = 'sk-state poor'; st.textContent = `${s.price} shards · need ${s.price - Bank.st.coins} more`; }
+    }
+  },
+  shopClick(id) {
+    const s = Skins.byId(id), msg = $('shop-msg'), say = (t, bad) => { msg.textContent = t; msg.className = bad ? 'bad' : ''; };
+    if (Skins.owned(id)) {
+      if (Bank.st.skin === id) return say(`You are already wearing ${s.name}.`);
+      Bank.st.skin = id; Bank.save(); Sound.play('confirm'); say(`Now wearing ${s.name}.`);
+    } else {
+      const lack = Skins.lacking(s);
+      if (lack.length) { Sound.play('wrong'); return say(`Locked: ${lack.join(' and ')}.`, true); }
+      if (Bank.st.coins < s.price) { Sound.play('wrong'); return say(`You need ${s.price - Bank.st.coins} more shards for ${s.name}.`, true); }
+      Bank.spend(s.price); Bank.st.owned[id] = true; Bank.st.skin = id; Bank.save();
+      Sound.play('lumen'); say(`${s.name} is yours, and you are wearing it.`);
+    }
+    this.updateHud(); this.refreshShop();
+  },
+  animateShop(t) {
+    const cycle = [1, 0, 2][Math.floor(t / 1.8) % 3];
+    for (const el of $('skin-grid').children) Renderer.previewSkin(el.querySelector('canvas'), Skins.byId(el.dataset.id), t, cycle);
   },
 
   fillJournal() {
@@ -380,6 +449,9 @@ function boot() {
   const on = (id, fn) => $(id).addEventListener('click', e => { Sound.init(); fn(e); });
   on('btn-play', () => Game.start());
   on('btn-journal', () => Game.openPanel('journal'));
+  on('btn-shop', () => Game.openPanel('shop'));
+  on('p-shop', () => Game.openPanel('shop'));
+  $('skin-grid').addEventListener('click', e => { const c = e.target.closest('.skin'); if (c) Game.shopClick(c.dataset.id); });
   on('btn-settings', () => Game.openPanel('settings'));
   on('btn-how', () => Game.openPanel('how'));
   on('p-resume', () => Game.resume());
@@ -415,6 +487,7 @@ function boot() {
       acc -= STEP;
     }
     Renderer.frame(Game);
+    if (!$('shop').classList.contains('hidden')) Game.animateShop(now / 1000);
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);

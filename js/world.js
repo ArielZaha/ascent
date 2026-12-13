@@ -44,8 +44,8 @@ const FX = {
   },
 };
 // the hair colour tells you how many dashes you have: red = one, blue = none, pink = two
-const hairColor = p => p.dashes >= 2 ? '#ff8ad8' : p.dashes > 0 ? '#ec3b3b' : '#4fa8ff';
-const hairShade = p => p.dashes >= 2 ? '#c24fa0' : p.dashes > 0 ? '#a82424' : '#2f6fd0';
+const hairColor = p => Skins.main(p);
+const hairShade = p => Skins.hair(p, 0, 0);
 
 class World {
   constructor(def, question) {

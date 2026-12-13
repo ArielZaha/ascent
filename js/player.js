@@ -204,7 +204,7 @@ class Player {
     this.state = 'dead'; this.deadTimer = 0;
     const len = Math.hypot(dirx, diry) || 1; this.deathDir = { x: dirx / len, y: diry / len };
     FX.freeze(0.08); FX.shake(5, 0.3); Sound.play('death');
-    if (navigator.vibrate) try { navigator.vibrate(60); } catch (e) {}
+    if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) try { navigator.vibrate(60); } catch (e) {}
   }
 
   // ---------- per-frame update ----------

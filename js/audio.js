@@ -98,6 +98,7 @@ const Sound = (() => {
     blip()     { tone({ type: 'square', f: 520 + Math.random() * 120, dur: 0.035, vol: 0.025, filter: 2000 }); },
     chapter()  { [60, 64, 67, 72, 76, 79, 84].forEach((n, i) => tone({ type: 'triangle', f: midi(n), t: i * 0.09, dur: 1.2, vol: 0.1, toDelay: 0.4 })); tone({ type: 'sine', f: midi(36), dur: 2, vol: 0.15 }); },
     gate()     { [67, 74, 79, 86].forEach((n, i) => tone({ type: 'sine', f: midi(n), t: 0.12 + i * 0.07, dur: 0.7, vol: 0.09, toDelay: 0.4 })); noise({ dur: 0.5, vol: 0.07, from: 6000, to: 800 }); },
+    coin()     { tone({ type: 'square', f: 988, dur: 0.07, vol: 0.05, filter: 3000 }); tone({ type: 'square', f: 1319, t: 0.07, dur: 0.16, vol: 0.05, filter: 3000, toDelay: 0.2 }); },
     step()     { noise({ dur: 0.03, vol: 0.025, from: 1400 + Math.random() * 600, to: 700 }); },
   };
   function play(name) { if (!ctx || !SFX[name]) return; try { SFX[name](); } catch (e) {} }

@@ -19,6 +19,7 @@
     <div id="room-name"></div>
     <div class="chips">
       <span class="chip" title="Deaths"><svg viewBox="0 0 10 10"><path d="M2 1h6v1h1v4H8v1H7v2H3V7H2V6H1V2h1z" fill="currentColor"/><path d="M3 3h1v2H3zM6 3h1v2H6z" fill="#0e0a24"/></svg><b id="deaths">0</b></span>
+      <span class="chip coin" title="Shards"><svg viewBox="0 0 10 10"><path d="M5 0l4 3-4 7-4-7z" fill="currentColor"/><path d="M5 1.5l2 1.6-2 3.9z" fill="#fff6c8"/></svg><b id="coins">0</b><i id="coin-pop"></i></span>
       <span class="chip lumen" title="Lumens found"><svg viewBox="0 0 10 10"><path d="M1 3h3v3H1zM6 3h3v3H6z" fill="#fff3b0"/><path d="M4 2h2v6H4z" fill="currentColor"/></svg><b id="lumens">0</b></span>
       <span class="chip streak" title="First-try streak"><svg viewBox="0 0 10 10"><path d="M5 0l1 3 3 1-2 2 1 4-3-2-3 2 1-4-2-2 3-1z" fill="currentColor"/></svg><b id="streak">0</b></span>
     </div>
@@ -70,6 +71,7 @@
   </div>
   <div class="menu">
     <div class="item" id="btn-play" role="button"><span>Begin the climb</span></div>
+    <div class="item" id="btn-shop" role="button"><span>Skin shop</span></div>
     <div class="item" id="btn-journal" role="button"><span>Word journal</span></div>
     <div class="item" id="btn-how" role="button"><span>How to play</span></div>
     <div class="item" id="btn-settings" role="button"><span>Settings</span></div>
@@ -85,10 +87,25 @@
     <div class="menu">
       <div class="item" id="p-resume" role="button"><span>Resume</span></div>
       <div class="item" id="p-restart" role="button"><span>Restart room</span></div>
+      <div class="item" id="p-shop" role="button"><span>Skin shop</span></div>
       <div class="item" id="p-journal" role="button"><span>Word journal</span></div>
       <div class="item" id="p-settings" role="button"><span>Settings</span></div>
       <div class="item" id="p-quit" role="button"><span>Back to title</span></div>
     </div>
+  </div>
+</div>
+
+<!-- Skin shop -->
+<div id="shop" class="panel hidden">
+  <div class="sheet wide">
+    <h2>Skin shop</h2>
+    <div class="shop-top">
+      <div class="wallet"><svg viewBox="0 0 10 10"><path d="M5 0l4 3-4 7-4-7z" fill="currentColor"/><path d="M5 1.5l2 1.6-2 3.9z" fill="#fff6c8"/></svg><b id="shop-coins">0</b><span>shards</span></div>
+      <div class="shop-help">Earn shards by climbing: every room, first tries, streaks, mastered words, lumens and finished chapters.</div>
+    </div>
+    <div id="shop-msg"></div>
+    <div id="skin-grid"></div>
+    <div class="menu row"><div class="item back" role="button"><span>Back</span></div></div>
   </div>
 </div>
 
@@ -167,6 +184,7 @@
 </div>
 
 <script src="js/words.js"></script>
+<script src="js/skins.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/input.js"></script>
 <script src="js/levels.js"></script>

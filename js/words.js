@@ -74,8 +74,12 @@ const MAX_BOX = 5;
 
 const Bank = (() => {
   const KEY = 'ascent.v2.progress';
-  const st = { words: {}, turn: 0, best: 0, streak: 0, rooms: 0, deaths: 0, correct: 0, wrong: 0, time: 0, lumens: {} };
+  const fresh = () => ({ words: {}, turn: 0, best: 0, streak: 0, rooms: 0, deaths: 0, correct: 0, wrong: 0, time: 0, lumens: {},
+    coins: 0, earned: 0, owned: { classic: true }, skin: 'classic' });
+  const st = fresh();
   try { Object.assign(st, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
+  st.owned = st.owned || { classic: true }; st.owned.classic = true; st.skin = st.skin || 'classic';
+  st.coins = st.coins || 0; st.earned = st.earned || 0;
 
   const rec = w => st.words[w] || (st.words[w] = { box: 0, seen: 0, ok: 0, miss: 0, last: -99 });
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) {} };
@@ -128,8 +132,9 @@ const Bank = (() => {
   return {
     st, rec, save, nextQuestion, answer,
     mastered: () => VOCAB.filter(v => rec(v.word).box >= MASTER_BOX).length,
-    reset() { for (const k of Object.keys(st)) delete st[k];
-      Object.assign(st, { words: {}, turn: 0, best: 0, streak: 0, rooms: 0, deaths: 0, correct: 0, wrong: 0, time: 0, lumens: {} }); save(); },
+    reset() { for (const k of Object.keys(st)) delete st[k]; Object.assign(st, fresh()); save(); },
+    addCoins(n) { st.coins += n; st.earned += n; save(); },
+    spend(n) { if (st.coins < n) return false; st.coins -= n; save(); return true; },
     hasLumen: k => !!(st.lumens || {})[k],
     addLumen(k) { st.lumens = st.lumens || {}; st.lumens[k] = true; save(); },
     lumenCount: () => Object.keys(st.lumens || {}).length

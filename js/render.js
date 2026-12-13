@@ -18,6 +18,38 @@ const PALETTES = [
 function rng(seed) { return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
 const hash = (x, y) => { let h = x * 374761393 + y * 668265263; h = (h ^ (h >> 13)) * 1274126177; return ((h ^ (h >> 16)) >>> 0) / 4294967295; };
 
+// Small extras per skin. back() draws behind the body, front() on top of the head. Coordinates: feet at (0,0), y up is negative.
+const SKIN_DECO = {
+  frost: { front({ R, t, bob }) {
+    R('#8fefff', 0, -8, 1, 1); R('#ffffff', 1, -8, 1, 1); R('#8fefff', 2, -8, 1, 1); R('#8fefff', 1, -9, 1, 1); R('#8fefff', 1, -7, 1, 1);
+    R('#ffffff', -4, -12 + bob, 2, 2); R('#dff6ff', -4, -12 + bob, 1, 1);
+    if (Math.sin(t * 5) > 0.6) { R('#ffffff', 3, -18 + bob, 1, 1); R('#8fefff', 3, -19 + bob, 1, 1); } } },
+  ember: { front({ R, t, bob }) {
+    const f = Math.floor(t * 10) % 2;
+    R('#ff5a1a', -1, -20 - f + bob, 2, 2); R('#ffc23d', -1, -19 + bob, 1, 1); R('#ffe9a0', 0, -19 - f + bob, 1, 1); R('#ff8a2a', 1, -19 + bob, 1, 1);
+    R('#ff8a2a', -3, -5, 7, 1); R('#ffd36a', 0, -5, 1, 1); } },
+  blossom: { back({ R }) { R('#e8688f', -6, -8, 2, 2); R('#ff9ec7', -7, -7, 1, 1); },
+    front({ R, bob }) {
+      R('#fff0f6', 2, -20 + bob, 1, 1); R('#fff0f6', 1, -19 + bob, 1, 1); R('#fff0f6', 3, -19 + bob, 1, 1); R('#fff0f6', 2, -18 + bob, 1, 1); R('#ffd24a', 2, -19 + bob, 1, 1);
+      R('#e8688f', -3, -6, 7, 2); R('#ff9ec7', -3, -6, 7, 1); } },
+  verdant: { front({ R, bob }) {
+    R('#3a9a46', -3, -18 + bob, 2, 1); R('#5fd16b', -1, -19 + bob, 2, 1); R('#8aef7a', 1, -18 + bob, 2, 1); R('#5fd16b', 3, -17 + bob, 1, 1);
+    R('#ff5a6a', 0, -18 + bob, 1, 1); R('#5fd16b', 2, -9, 2, 1); R('#3a9a46', 3, -8, 1, 1); } },
+  night: { back({ R, t }) {
+    R('#17143a', -5, -10, 3, 9); R('#2a2468', -6, -8, 1, 7); R('#3b3489', -5, -10, 3, 1);
+    if (Math.sin(t * 4) > 0) R('#ffffff', -5, -6, 1, 1); R('#c9a6ff', -4, -3, 1, 1); },
+    front({ R, t }) {
+      R('#c9a6ff', 1, -10, 1, 1); R('#ffffff', -2, -8, 1, 1); if (Math.sin(t * 3 + 1) > 0.2) R('#ffffff', 2, -6, 1, 1); R('#9a6bff', -1, -5, 1, 1); } },
+  aurora: { front({ R, p, t, skin, bob }) {
+    for (let i = 0; i < 7; i++) R(Skins.hair(p, i + 1, t, skin), -3 + i, -7 - (i % 2), 1, 1);
+    R('#ffffff', 3, -17 + bob, 1, 1); R(Skins.hair(p, 2, t, skin), 3, -18 + bob, 1, 1); } },
+  golden: { front({ R, t, bob }) {
+    const g = 0.7 + Math.sin(t * 3) * 0.3;
+    R('#ffe27a', -3, -22 + bob, 7, 1); R('#fff3b0', -4, -21 + bob, 1, 1); R('#fff3b0', 4, -21 + bob, 1, 1); R('#d99a1a', -3, -20 + bob, 1, 1); R('#d99a1a', 3, -20 + bob, 1, 1);
+    R('#e6b43a', -3, -9, 7, 1); R('#e6b43a', 2, -10, 2, 1);
+    if (g > 0.85) { R('#ffffff', 5, -23 + bob, 1, 1); R('#ffe27a', 4, -22 + bob, 1, 1); } } },
+};
+
 const Renderer = {
   init(canvas) {
     this.canvas = canvas; this.ctx = canvas.getContext('2d');
@@ -349,30 +381,33 @@ const Renderer = {
     b.restore();
   },
 
-  drawPlayer(b, p, t) {
-    const hair = p.flash > 0 ? '#ffffff' : hairColor(p), hairDark = p.flash > 0 ? '#e8e8ff' : hairShade(p);
+  // ---------- the climber, drawn in whichever skin is equipped (or a skin given for previews) ----------
+  drawPlayer(b, p, t, skin = Skins.current()) {
+    const white = p.flash > 0;
+    const main = white ? '#ffffff' : Skins.main(p, skin);
     if (p.state === 'void') { // a glowing streak while gliding through a phase block
       b.fillStyle = '#e6d6ff'; b.fillRect(Math.round(p.x) + 1, Math.round(p.y) + 1, p.w - 2, p.h - 2);
       b.fillStyle = '#a37bff'; b.fillRect(Math.round(p.x) + 2, Math.round(p.y) + 2, p.w - 4, p.h - 4); return;
     }
-    if (p.state === 'dead') return this.drawDeath(b, p, hair);
+    if (p.state === 'dead') return this.drawDeath(b, p, main);
     if (p.spawnTimer > 0) { // materialise
       const k = p.spawnTimer / 0.35;
-      for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + t * 6, r = k * 18; b.fillStyle = i % 2 ? '#fff' : hair; b.fillRect(Math.round(p.cx + Math.cos(a) * r) - 1, Math.round(p.cy + Math.sin(a) * r) - 1, 2, 2); }
+      for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + t * 6, r = k * 18; b.fillStyle = i % 2 ? '#fff' : main; b.fillRect(Math.round(p.cx + Math.cos(a) * r) - 1, Math.round(p.cy + Math.sin(a) * r) - 1, 2, 2); }
       if (k > 0.3) return;
     }
+    const hairAt = i => white ? (i % 2 ? '#ffffff' : '#e8e8ff') : Skins.hair(p, i, t, skin);
+    const hair = hairAt(1), hairDark = hairAt(0);
     // long hair streaming behind
-    const s = p.hair, n = s.length;
+    const s = p.hair, n = Math.min(s.length, skin.hairLen || 9);
     for (let i = n - 1; i >= 1; i--) {
-      b.fillStyle = i % 2 ? hair : hairDark;
-      const sz = i <= 2 ? 3 : (i <= 6 ? 2 : 1), o = sz === 3 ? 1 : (sz === 2 ? 1 : 0);
+      b.fillStyle = hairAt(i);
+      const sz = i <= 2 ? 3 : (i <= Math.round(n * 0.7) ? 2 : 1), o = sz === 3 ? 1 : (sz === 2 ? 1 : 0);
       b.fillRect(Math.round(s[i].x) - o, Math.round(s[i].y) - (sz > 1 ? 1 : 0), sz, sz);
     }
     const fx = Math.round(p.x + 4), fy = Math.round(p.y + p.h);
     const tired = p.stamina < PHYS.TIRED && Math.floor(t * 10) % 2 === 0;
-    const white = p.flash > 0;
-    const C = white ? { coat: '#fff', coat2: '#fff', trim: '#fff', pants: '#fff', boot: '#fff', skin: '#fff' }
-      : { coat: tired ? '#9aa6d8' : '#3d63b8', coat2: tired ? '#c9d2f2' : '#6a8fe0', trim: '#f4f2ff', pants: '#2c2540', boot: '#4a2f2a', skin: '#ffd9b3' };
+    const C = white ? { coat: '#fff', coat2: '#fff', trim: '#fff', pants: '#fff', boot: '#fff', skin: '#fff', eye: '#fff' }
+      : { coat: tired ? '#9aa6d8' : skin.coat, coat2: tired ? '#c9d2f2' : skin.coat2, trim: skin.trim, pants: skin.pants, boot: skin.boot, skin: skin.skin, eye: skin.eye };
     b.save(); b.translate(fx, fy);
     b.scale(p.facing * p.sx, p.sy * (p.ducking ? 0.62 : 1));
     const run = p.onGround && Math.abs(p.vx) > 20 && p.state === 'normal';
@@ -380,6 +415,8 @@ const Renderer = {
     const R = (c, x, y, w, h) => { b.fillStyle = c; b.fillRect(x, y, w, h); };
     const bob = run && (ph === 1 || ph === 3) ? -1 : 0;
     const air = !p.onGround && p.state !== 'climb';
+    const D = (!white && SKIN_DECO[skin.deco]) || {}, dc = { R, C, t, p, skin, bob, hair, hairDark, hairAt };
+    if (D.back) D.back(dc);
     // legs / boots
     if (p.state === 'climb') { R(C.pants, -3, -4, 2, 2); R(C.pants, 0, -3, 2, 2); R(C.boot, -3, -2, 2, 2); R(C.boot, 1, -1, 2, 1); }
     else if (air) { R(C.pants, -3, -4, 2, 2); R(C.pants, 1, -4, 2, 1); R(C.boot, -3, -2, 2, 1); R(C.boot, 2, -3, 2, 2); }
@@ -388,7 +425,7 @@ const Renderer = {
       R(C.pants, -3, -4, 2, 2); R(C.pants, 1, -4, 2, 2);
       R(C.boot, -3 + l[0], -2, 2, 2); R(C.boot, 1 + l[1], -2, 2, 2);
     }
-    // body: a padded parka with a pale collar
+    // body: a padded parka with a collar
     R(C.coat, -3, -9 + bob, 7, 5); R(C.coat2, -3, -9 + bob, 7, 1); R(C.coat2, 2, -8 + bob, 1, 3);
     R(C.trim, -3, -10 + bob, 7, 1);
     // arm
@@ -397,12 +434,23 @@ const Renderer = {
     else R(C.coat, 1, -7 + bob + (run ? (ph < 2 ? 0 : 1) : 0), 2, 3);
     // head
     R(C.skin, -2, -14 + bob, 5, 5);
-    if (!white) { R('#241a3a', 1, -13 + bob, 1, 2); R('#f5a3a3', 2, -11 + bob, 1, 1); }
+    if (!white) { R(C.eye, 1, -13 + bob, 1, 2); R('#f5a3a3', 2, -11 + bob, 1, 1); R('rgba(255,255,255,0.7)', 1, -13 + bob, 1, 1); }
     // hair: cap, fringe and the base of the ponytail
     R(hair, -3, -17 + bob, 7, 3); R(hairDark, -3, -15 + bob, 2, 1);
     R(hair, -4, -15 + bob, 2, 5); R(hairDark, -4, -11 + bob, 2, 1);
     R(hair, 1, -14 + bob, 3, 1);
+    if (!white) R('rgba(255,255,255,0.35)', -2, -17 + bob, 3, 1); // a glint on the hair
+    if (D.front) D.front(dc);
     b.restore();
+  },
+  // A little static portrait of a skin for the shop (hair chain is built here instead of simulated).
+  previewSkin(canvas, skin, t, dashes = 1) {
+    const c = canvas.getContext('2d'); c.imageSmoothingEnabled = false; c.clearRect(0, 0, canvas.width, canvas.height);
+    const p = { x: 16, y: 19, w: 8, h: 11, facing: 1, sx: 1, sy: 1, ducking: false, stamina: 110, t, onGround: true, vx: 0, vy: 0, state: 'normal', flash: 0, dashes, spawnTimer: 0, hair: [] };
+    p.cx = p.x + 4; p.cy = p.y + 5;
+    let hx = p.cx - 3.5, hy = p.y + p.h - 12;
+    for (let i = 0; i < 9; i++) { p.hair.push({ x: hx, y: hy }); hx -= 1.5; hy += 0.85 + Math.sin(t * 3 + i * 0.8) * 0.45 * (i / 4); }
+    this.drawPlayer(c, p, t, skin);
   },
   drawDeath(b, p, col) {
     const t = p.deadTimer;
