@@ -2,7 +2,7 @@
 // All sound is synthesized: no files to load. A soft generative soundtrack plus game sound effects.
 
 const Sound = (() => {
-  let ctx = null, master, sfxBus, musicBus, reverb, delay;
+  let ctx = null, master, sfxBus, musicBus, reverb, delay, windGain;
   const settings = { music: 0.6, sfx: 0.8 };
 
   function impulse(seconds, decay) {
@@ -27,12 +27,23 @@ const Sound = (() => {
     delay.connect(dl).connect(fb).connect(delay); dl.connect(reverb); dl.connect(master);
     sfxBus = ctx.createGain(); sfxBus.connect(master); sfxBus.connect(reverb);
     musicBus = ctx.createGain(); musicBus.connect(master); musicBus.connect(reverb);
+    // wind: a slow, breathing rush of filtered noise that gets louder the higher you climb
+    const nb = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate), nd = nb.getChannelData(0);
+    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    const ws = ctx.createBufferSource(); ws.buffer = nb; ws.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 520; bp.Q.value = 0.7;
+    windGain = ctx.createGain(); windGain.gain.value = 0;
+    ws.connect(bp).connect(windGain).connect(master); ws.start();
+    const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.11; lg.gain.value = 240; lfo.connect(lg).connect(bp.frequency); lfo.start();
     applyVolumes();
   }
+  let windLevel = 0;
+  function setWind(v) { windLevel = Math.max(0, Math.min(1, v)); if (windGain) windGain.gain.setTargetAtTime(windLevel * 0.07 * settings.sfx, ctx.currentTime, 0.6); }
   function applyVolumes() {
     if (!ctx) return;
     sfxBus.gain.value = settings.sfx * 0.9;
     musicBus.gain.value = settings.music * 0.55;
+    if (windGain) windGain.gain.value = windLevel * 0.07 * settings.sfx;
   }
 
   // ---------- building blocks ----------
@@ -152,5 +163,5 @@ const Sound = (() => {
   }
   function setIntensity(v) { intensity = Math.max(0, Math.min(1, v)); }
 
-  return { init, play, startMusic, setIntensity, settings, applyVolumes };
+  return { init, play, startMusic, setIntensity, setWind, settings, applyVolumes };
 })();

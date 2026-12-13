@@ -120,11 +120,12 @@ const Renderer = {
     });
     return (this.bgs[i] = { pal: P, sky, layers, idx: i });
   },
-  drawBackground(b, bg, par, parY, t, alpha) {
+  // shift: how far the camera has risen (px). Far layers slide down slowly, near ones faster, so climbing feels like climbing.
+  drawBackground(b, bg, par, parY, t, alpha, shift = 0) {
     b.globalAlpha = alpha;
-    b.drawImage(bg.sky, -30 - par * 4, 0);
+    b.drawImage(bg.sky, -30 - par * 4, Math.round(shift * 0.05));
     const keep = this.pal; this.pal = bg.pal; this.drawAurora(b, t, alpha); this.pal = keep;
-    bg.layers.forEach((L, i) => b.drawImage(L, Math.round(-30 - par * (8 + i * 10)), Math.round(-parY * (2 + i * 2))));
+    bg.layers.forEach((L, i) => b.drawImage(L, Math.round(-30 - par * (8 + i * 10)), Math.round(-parY * (2 + i * 2) + shift * (0.12 + i * 0.1))));
     b.globalAlpha = 1;
   },
 
@@ -199,21 +200,28 @@ const Renderer = {
     this.drawGems(b, world, t);
     this.drawGate(b, world, t);
   },
+  // The way out is a gap in the ceiling: a shimmering field while shut, a rising beam of light once the word is found.
   drawGate(b, world, t) {
     const g = world.gate;
-    if (!world.exitOpen) { // shimmering force field
+    // the ceiling itself: a glassy lip along the top edge, broken by the gap
+    b.fillStyle = '#18203a'; b.fillRect(0, 0, g.x, 2); b.fillRect(g.x + g.w, 0, VIEW_W - g.x - g.w, 2);
+    b.fillStyle = '#9db6f0'; b.fillRect(0, 2, g.x, 1); b.fillRect(g.x + g.w, 2, VIEW_W - g.x - g.w, 1);
+    b.fillStyle = '#9db6f0'; b.fillRect(g.x - 1, 0, 1, 3); b.fillRect(g.x + g.w, 0, 1, 3);
+    if (!world.exitOpen) {
       const a = 0.55 + Math.sin(t * 6) * 0.12;
-      b.fillStyle = 'rgba(90,209,255,' + (a * 0.35) + ')'; b.fillRect(g.x, g.y, g.w, g.h);
-      for (let j = 0; j < g.h; j += 2) { const o = Math.round(Math.sin(t * 5 + j * 0.5) * 2); b.fillStyle = 'rgba(190,240,255,' + a + ')'; b.fillRect(g.x + 3 + o, g.y + j, 2, 1); }
-      b.fillStyle = '#9fe8ff'; b.fillRect(g.x, g.y, g.w, 1); b.fillRect(g.x, g.y + g.h - 1, g.w, 1);
+      b.fillStyle = 'rgba(90,209,255,' + (a * 0.3) + ')'; b.fillRect(g.x, 0, g.w, 7);
+      for (let i = 0; i < g.w; i += 2) { const o = Math.round(Math.sin(t * 5 + i * 0.6) * 1.5); b.fillStyle = 'rgba(190,240,255,' + a + ')'; b.fillRect(g.x + i, 2 + o, 2, 1); }
       return;
     }
-    // open: arrows point the way out
-    b.fillStyle = '#9fe8ff';
+    // open: a beam rising out of the gap and chevrons pointing up
+    const bx = g.x, w = g.w;
+    const grad = b.createLinearGradient(0, 0, 0, 46); grad.addColorStop(0, 'rgba(159,232,255,0.55)'); grad.addColorStop(1, 'rgba(159,232,255,0)');
+    b.fillStyle = grad; b.fillRect(bx, 0, w, 46);
+    b.fillStyle = '#e6fbff';
     for (let i = 0; i < 3; i++) {
-      const ph = (t * 2 + i * 0.33) % 1, x = Math.round(g.x - 26 + ph * 22), y = g.y + 12;
+      const ph = (t * 1.6 + i * 0.33) % 1, y = Math.round(40 - ph * 36), cx = bx + w / 2;
       b.globalAlpha = Math.sin(ph * Math.PI);
-      for (let k = 0; k < 4; k++) b.fillRect(x + k, y - 3 + k, 1, 1), b.fillRect(x + k, y + 3 - k, 1, 1);
+      for (let k = 0; k < 4; k++) { b.fillRect(cx - k - 1, y + k, 1, 1); b.fillRect(cx + k, y + k, 1, 1); }
     }
     b.globalAlpha = 1;
   },
@@ -224,7 +232,7 @@ const Renderer = {
     let par, parY;
     if (pan) { par = pan.parA + (pan.parB - pan.parA) * pan.k; parY = pan.parYA + (pan.parYB - pan.parYA) * pan.k; }
     else { const px = p ? p.cx : VIEW_W / 2, py = p ? p.cy : VIEW_H / 2; par = (px - VIEW_W / 2) / VIEW_W; parY = (py - VIEW_H / 2) / VIEW_H; }
-    if (pan && pan.toBg !== pan.fromBg) { this.drawBackground(b, pan.fromBg, par, parY, t, 1); this.drawBackground(b, pan.toBg, par, parY, t, pan.k); }
+    if (pan) { this.drawBackground(b, pan.fromBg, par, parY, t, 1, pan.k * VIEW_H); this.drawBackground(b, pan.toBg, par, parY, t, pan.k, (pan.k - 1) * VIEW_H); }
     else this.drawBackground(b, this.cur, par, parY, t, 1);
     this.drawClouds(b, t);
     this.drawFlakes(b, t, false);
@@ -234,14 +242,16 @@ const Renderer = {
     if (FX.shakeAmt > 0) { sx = Math.round((Math.random() * 2 - 1) * FX.shakeAmt); sy = Math.round((Math.random() * 2 - 1) * FX.shakeAmt); }
     this.shakeX = sx; this.shakeY = sy;
     if (pan) {
-      const camX = Math.round(pan.k * VIEW_W), camY = Math.round(pan.k * pan.dy);
+      const camX = Math.round(pan.k * pan.ox), camY = Math.round(pan.k * pan.oy);
       this.cam = { x: camX, y: camY };
       b.save(); b.translate(-camX, -camY);
       this.drawWorld(b, pan.from, t);
-      b.translate(VIEW_W, pan.dy); this.drawWorld(b, pan.to, t); b.translate(-VIEW_W, -pan.dy);
+      b.translate(pan.ox, pan.oy); this.drawWorld(b, pan.to, t); b.translate(-pan.ox, -pan.oy);
+      this.drawAfterimages(b);
       this.drawPlayer(b, p, t);
+      this.drawParticles(b);
       this.drawGlow(b, pan.from, p, t);
-      b.translate(VIEW_W, pan.dy); this.drawGlow(b, pan.to, null, t);
+      b.translate(pan.ox, pan.oy); this.drawGlow(b, pan.to, null, t); b.translate(-pan.ox, -pan.oy);
       b.restore();
     } else if (world) {
       this.cam = null;
@@ -269,7 +279,7 @@ const Renderer = {
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = this.pal.sky[0]; ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     ctx.drawImage(this.buf, this.ox, this.oy, VIEW_W * S, VIEW_H * S);
-    if (pan) this.drawLabels(ctx, pan.to, t, VIEW_W - this.cam.x, pan.dy - this.cam.y);
+    if (pan) this.drawLabels(ctx, pan.to, t, pan.ox - this.cam.x, pan.oy - this.cam.y);
     else if (world && !game.wipe) this.drawLabels(ctx, world, t, 0, 0);
   },
 
@@ -295,9 +305,11 @@ const Renderer = {
   },
   drawFlakes(b, t, front) {
     b.fillStyle = '#fff';
-    for (const f of this.flakes) {
+    const alt = this.alt01 || 0, count = 45 + Math.floor(45 * alt), gust = 1 + alt * 0.9;
+    for (let fi = 0; fi < count; fi++) {
+      const f = this.flakes[fi];
       if ((f.z > 0.75) !== front) continue;
-      f.x += (12 + f.z * 22 + Math.sin(t * 0.7 + f.p) * 6) / 60; f.y += (8 + f.z * 18) / 60;
+      f.x += (12 + f.z * 22 + Math.sin(t * 0.7 + f.p) * 6) * gust / 60; f.y += (8 + f.z * 18) / 60;
       if (f.x > VIEW_W + 2) f.x = -2; if (f.y > VIEW_H + 2) { f.y = -2; f.x = Math.random() * VIEW_W; }
       b.globalAlpha = front ? 0.8 : 0.25 + f.z * 0.4;
       const s = front ? 2 : 1; b.fillRect(Math.round(f.x), Math.round(f.y), s, s);
@@ -487,7 +499,7 @@ const Renderer = {
       const w = ctx.measureText(g.word).width + fs * 1.1, h = fs * 1.6;
       let x = sx, y = sy;
       if (!offX && !offY) { x = Math.max(this.ox + w / 2 + 4, Math.min(this.ox + VIEW_W * S - w / 2 - 4, sx)); y = Math.max(this.oy + h / 2 + 4, sy); }
-      else if (x + w / 2 < this.ox || x - w / 2 > this.ox + VIEW_W * S) continue; // still off screen during a room change
+      else if (x + w / 2 < this.ox || x - w / 2 > this.ox + VIEW_W * S || y + h / 2 < this.oy || y - h / 2 > this.oy + VIEW_H * S) continue; // still off screen during a room change
       ctx.fillStyle = 'rgba(12,8,28,0.82)'; ctx.strokeStyle = g.hit > 0 ? '#ff6b6b' : 'rgba(255,209,102,0.75)'; ctx.lineWidth = Math.max(1, S * 0.4);
       ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#ffe9b0'; ctx.fillText(g.word, x, y + 1);

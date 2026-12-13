@@ -12,6 +12,7 @@ const Settings = (() => {
 const $ = id => document.getElementById(id);
 const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 const STEP = 1 / 60;
+const ALT_BASE = 1200, ROOM_METRES = 100;
 const fmtTime = s => { const m = Math.floor(s / 60), r = s - m * 60; return `${m}:${r < 10 ? '0' : ''}${r.toFixed(1)}`; };
 
 // ---------- Oru's portrait (16x16 pixel art) ----------
@@ -67,7 +68,7 @@ const Game = {
     const { def, ch, chi, lap, num, idx } = prep;
     $('room-name').textContent = `${ch.name} ${num} · ${def.name}` + (lap ? `  (lap ${lap + 1})` : '');
     $('hint').textContent = def.hint; $('hint').classList.toggle('hidden', prep.count >= TOTAL_ROOMS * 2);
-    const ban = $('banner'); ban.innerHTML = `<small>${ch.name} · ${num}</small>${def.name}`;
+    const ban = $('banner'); ban.innerHTML = `<small>${ch.name} · ${num}</small>${def.name}<span class="ban-alt">▲ ${Math.round(ALT_BASE + prep.count * ROOM_METRES).toLocaleString('en-US')} m</span>`;
     ban.classList.remove('show'); void ban.offsetWidth; ban.classList.add('show');
     const seenKey = `intro:${chi}:${lap}`;
     if (idx === ch.first && !(Bank.st.seen || {})[seenKey]) {
@@ -141,7 +142,7 @@ const Game = {
       $('def-pos').textContent = posLabel(target.pos) + ' · ' + target.def;
       $('def-pips').innerHTML = Array.from({ length: MAX_BOX }, (_, i) => `<i class="${i < r.box ? 'on' : ''}"></i>`).join('');
       card.classList.remove('pop'); void card.offsetWidth; card.classList.add('pop');
-      this.toast(`<b>+${earned} shards</b> <span>(${parts.map(([k, v]) => `${v} ${k}`).join(' · ')})</span><br>The way is open: walk through the glowing doorway.` + (fresh.length ? `<br><b>New skin available: ${fresh.join(', ')}</b> <span>(Skin shop in the pause menu)</span>` : ''), 'good', fresh.length ? 5200 : 3800);
+      this.toast(`<b>+${earned} shards</b> <span>(${parts.map(([k, v]) => `${v} ${k}`).join(' · ')})</span><br>The way is open: climb out through the glowing gap at the top.` + (fresh.length ? `<br><b>New skin available: ${fresh.join(', ')}</b> <span>(Skin shop in the pause menu)</span>` : ''), 'good', fresh.length ? 5200 : 3800);
       this.updateHud();
     } else {
       Bank.answer(target.word, g.word, false);
@@ -167,47 +168,70 @@ const Game = {
     Sound.play('respawn'); this.updateHud();
   },
 
-  // The player reached the open doorway: walk on into the next room.
   reachExit() {
     const ch = chapterOf(this.roomCount % TOTAL_ROOMS);
     if (this.roomCount % TOTAL_ROOMS === ch.first + ch.count - 1) this.chapterComplete(ch);
     else this.beginPan();
   },
+  // The climber has risen out of the gap in the ceiling: the camera follows them up into the next room,
+  // which sits directly above, and they pop out of the shaft in its floor.
   beginPan() {
     const from = this.world, p = this.player;
     const prep = this.prepare(this.roomCount + 1);
-    const dy = (from.exitRow - prep.def.spawn[1]) * TILE;
-    p.setDuck(false); p.y = (from.exitRow + 1) * TILE - p.h; p.vy = 0; p.vx = 0; p.facing = 1; p.state = 'normal'; p.onGround = true;
-    const endX = VIEW_W + prep.world.spawn.x;
+    const ox = (from.gap - prep.def.spawn[0]) * TILE, oy = -VIEW_H;   // where the next room sits, in this room's coordinates
+    p.setDuck(false); p.vx = 0; p.vy = 0; p.state = 'normal'; p.onGround = false;
+    const sx = prep.world.spawn.x + ox;
     this.pan = {
-      from, to: prep.world, prep, dy, k: 0, t: 0, dur: 1.15, startX: p.x, endX,
+      from, to: prep.world, prep, ox, oy, k: 0, t: 0, dur: 1.5, startX: p.x, startY: p.y,
+      endX: Math.max(sx, Math.min(sx + 7, p.x)), endY: prep.world.spawn.y + oy, landed: false,
       fromBg: Renderer.cur, toBg: Renderer.getBg(prep.world.palIdx),
-      parA: (p.cx - VIEW_W / 2) / VIEW_W, parB: (prep.world.spawn.x + 4 - VIEW_W / 2) / VIEW_W,
-      parYA: (p.cy - VIEW_H / 2) / VIEW_H, parYB: (prep.world.spawn.y + 5 - VIEW_H / 2 + dy) / VIEW_H,
+      parA: (p.cx - VIEW_W / 2) / VIEW_W, parB: (p.cx - VIEW_W / 2) / VIEW_W, parYA: 0, parYB: 0,
     };
     this.state = 'pan'; this.showQuestion(prep);
     Sound.play('whoosh');
   },
   tickPan(dt) {
     const pan = this.pan, p = this.player;
-    pan.t += dt; const u = Math.min(1, pan.t / pan.dur);
+    pan.t += dt;
+    const u = Math.max(0, Math.min(1, (pan.t - 0.15) / (pan.dur - 0.15)));
     pan.k = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;          // smooth camera move
-    const w = Math.min(1, pan.t / (pan.dur * 0.75)), e = Math.sin(w * Math.PI / 2); // walking eases to a stop
-    const nx = pan.startX + (pan.endX - pan.startX) * e;
-    p.vx = (nx - p.x) / dt; p.x = nx; p.t += dt; p.vy = 0; p.onGround = true; p.state = 'normal';
+    // the climber hops up out of the shaft and lands on the plank in the new room
+    const s = Math.min(1, pan.t / 0.55), e = s * (2 - s);
+    const nx = pan.startX + (pan.endX - pan.startX) * e, ny = pan.startY + (pan.endY - pan.startY) * e - 10 * Math.sin(Math.PI * s);
+    p.vx = (nx - p.x) / dt; p.vy = (ny - p.y) / dt; p.x = nx; p.y = ny; p.t += dt;
+    p.onGround = s >= 1; if (s >= 1 && !pan.landed) { pan.landed = true; p.vx = 0; p.vy = 0; Sound.play('land'); FX.dust(p.cx, p.y + p.h, 6); }
     p.updateHair(dt);
-    if (Math.abs(p.vx) > 20 && Math.floor(p.t * 5) !== Math.floor((p.t - dt) * 5)) Sound.play('step');
     pan.to.update(dt, null); FX.update(dt);
-    if (u >= 1) this.finishPan();
+    if (pan.t >= pan.dur) this.finishPan();
   },
   finishPan() {
     const pan = this.pan, old = this.player;
     this.roomCount++; this.question = pan.prep.question; this.world = pan.to;
     const np = new Player(this.world, this.world.spawn.x, this.world.spawn.y);
-    np.spawnTimer = 0; np.facing = 1; np.hair = old.hair.map(h => ({ x: h.x - VIEW_W, y: h.y - pan.dy }));
+    np.x = old.x - pan.ox; np.y = this.world.spawn.y; np.spawnTimer = 0; np.facing = old.facing;
+    np.hair = old.hair.map(h => ({ x: h.x - pan.ox, y: h.y - pan.oy }));
     this.player = np; this.pan = null; this.state = 'play'; this.firstTry = true;
     Renderer.setPalette(pan.to.palIdx); FX.reset();
     this.updateHud(); this.announce(pan.prep);
+  },
+
+  // ---------- altitude: every room is 100 m of mountain, and it keeps counting up across rooms ----------
+  altitude() {
+    const p = this.player; if (!p || !this.world) return ALT_BASE;
+    const rise = Math.max(0, (VIEW_H - (p.y + p.h)) / VIEW_H);
+    return ALT_BASE + this.roomCount * ROOM_METRES + rise * ROOM_METRES;
+  },
+  updateAltitude() {
+    const alt = Math.round(this.altitude());
+    if (alt !== this.altShown) {
+      this.altShown = alt; $('alt-val').textContent = alt.toLocaleString('en-US');
+      const lap = (alt - ALT_BASE) / (TOTAL_ROOMS * ROOM_METRES), f = lap - Math.floor(lap);
+      $('gauge-dot').style.bottom = (f * 100) + '%'; $('gauge-fill').style.height = (f * 100) + '%';
+      $('gauge-lap').textContent = lap >= 1 ? 'lap ' + (Math.floor(lap) + 1) : '';
+      if (alt > (Bank.st.bestAlt || 0)) { Bank.st.bestAlt = alt; this.bestDirty = true; }
+      Renderer.alt01 = Math.max(0, Math.min(1, f + (lap >= 1 ? 0.15 : 0)));
+      Sound.setWind(0.15 + 0.85 * Renderer.alt01);
+    }
   },
 
   chapterComplete(ch) {
@@ -272,7 +296,7 @@ const Game = {
       if (this.ccTimer > 1 && (Input.pressed.jump || Input.pressed.confirm)) { Sound.play('confirm'); this.closeChapter(); }
       return;
     }
-    if (this.state === 'pan') { this.tickPan(dt); return; }
+    if (this.state === 'pan') { this.tickPan(dt); this.updateAltitude(); return; }
     if (this.state === 'play' && Input.pressed.pause) return this.pause();
 
     const p = this.player;
@@ -285,12 +309,12 @@ const Game = {
     if (this.state === 'play') {
       Bank.st.time += dt; this.chapter.time += dt;
       if (Settings.timer) $('timer').textContent = fmtTime(this.chapter.time);
-      if ((this.saveTimer += dt) > 5) { this.saveTimer = 0; Bank.save(); }
-      p.update(dt); Skins.emit(p, dt);
+      if ((this.saveTimer += dt) > 5) { this.saveTimer = 0; Bank.save(); this.bestDirty = false; }
+      p.update(dt); Skins.emit(p, dt); this.updateAltitude();
       if (p.state === 'dead' && p.deadTimer > 0.65 && !this.wipe) {
         this.wipe = { k: 0, x: p.cx, y: p.cy, dir: 1, speed: 4, then: () => this.respawn() };
       }
-      if (this.world.solved && p.state === 'normal' && p.onGround && p.x + p.w >= VIEW_W - 1) this.reachExit();
+      if (this.world.solved && p.state !== 'dead' && p.cy < 0) this.reachExit();
       const busy = p.state === 'dash' ? 1 : Math.min(1, Math.hypot(p.vx, p.vy) / 200);
       Sound.setIntensity(busy * 0.6 + (this.roomCount % TOTAL_ROOMS) / TOTAL_ROOMS * 0.4);
     }
@@ -442,7 +466,7 @@ function boot() {
   const cont = Bank.st.rooms > 0;
   $('btn-play').querySelector('span').textContent = cont ? 'Continue climb' : 'Begin the climb';
   $('title-progress').textContent = cont
-    ? `${Bank.mastered()} of ${VOCAB.length} words mastered · ${Bank.st.rooms} room${Bank.st.rooms === 1 ? '' : 's'} climbed · ${Bank.lumenCount()} lumens`
+    ? `${Bank.mastered()} of ${VOCAB.length} words mastered · ${Bank.st.rooms} room${Bank.st.rooms === 1 ? '' : 's'} climbed · highest point ${(Bank.st.bestAlt || ALT_BASE).toLocaleString('en-US')} m · ${Bank.lumenCount()} lumens`
     : `${VOCAB.length} words to master · ${TOTAL_ROOMS} rooms · 3 chapters`;
   drawOru($('title-oru'), false);
 

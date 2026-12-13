@@ -111,7 +111,7 @@ kbd { display: inline-block; min-width: 1.7em; padding: 0.1em 0.45em; margin: 0 
   filter: drop-shadow(0 6px 0 #1a0f33) drop-shadow(0 0 40px rgba(255, 182, 72, 0.45)); }
 .tagline { font: 500 clamp(14px, 2vw, 19px) var(--pix); color: var(--cream); letter-spacing: 0.35em; text-transform: uppercase; opacity: 0.85; margin-top: 8px; }
 @keyframes float { 50% { transform: translateY(-8px); } }
-#title-progress { font: 500 14px var(--pix); color: var(--muted); }
+#title-progress { font: 500 14px var(--pix); color: var(--muted); text-align: center; max-width: min(92vw, 640px); line-height: 1.6; padding: 0 12px; text-wrap: balance; }
 .title-keys { position: absolute; bottom: 18px; font: 500 12px var(--pix); color: rgba(165, 159, 201, 0.7); }
 
 .menu { display: flex; flex-direction: column; gap: 8px; min-width: 280px; }
@@ -235,3 +235,25 @@ kbd { display: inline-block; min-width: 1.7em; padding: 0.1em 0.45em; margin: 0 
 .skin .sk-state.poor { background: rgba(255, 140, 140, 0.12); color: #ffb3b3; }
 .skin .sk-lock { position: absolute; top: 10px; right: 12px; font-size: 16px; opacity: 0.85; }
 @media (max-width: 760px) { .shop-top { flex-direction: column; align-items: stretch; } .shop-help { text-align: left; } #skin-grid { grid-template-columns: repeat(2, 1fr); } }
+
+/* ---------- Altitude and the climb gauge ---------- */
+#alt { display: inline-flex; align-items: baseline; gap: 5px; padding: 3px 12px; border-radius: 99px; background: var(--glass); border: 1px solid rgba(143, 239, 255, 0.28); font: 700 14px var(--pix); color: #bfeaff; font-variant-numeric: tabular-nums; }
+#alt b { font-size: 18px; color: #fff; }
+#alt .alt-ic { font-size: 10px; color: #8fefff; align-self: center; }
+#alt .alt-m { font-size: 12px; color: var(--muted); }
+#gauge { position: fixed; right: max(10px, env(safe-area-inset-right)); top: 50%; transform: translateY(-50%); width: 6px; height: min(34vh, 260px); border-radius: 6px; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.1); pointer-events: none; z-index: 4; }
+#gauge-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; border-radius: 6px; background: linear-gradient(0deg, #ffb648, #8fefff); opacity: 0.75; transition: height 0.2s; }
+#gauge-dot { position: absolute; left: 50%; bottom: 0; width: 12px; height: 12px; margin: 0 0 -6px -6px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px #8fefff, 0 0 2px #000; transition: bottom 0.2s; }
+#gauge .g-top { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 11px; color: #ffd166; }
+#gauge .g-lap { position: absolute; bottom: -20px; left: 50%; transform: translateX(-50%); font: 700 10px var(--pix); color: var(--muted); white-space: nowrap; }
+#banner .ban-alt { display: block; margin-top: 6px; font: 500 0.3em var(--pix); letter-spacing: 0.3em; color: #bfeaff; text-shadow: 0 2px 0 #000; }
+@media (max-width: 760px) { #gauge { display: none; } #alt b { font-size: 15px; } }
+
+@media (max-width: 760px) {
+  #room-name { display: none; }
+  .chip[title="Deaths"] { display: none; }
+  .chips { gap: 5px; flex-wrap: nowrap; }
+  .chip { padding: 2px 8px 2px 6px; font-size: 12px; gap: 4px; }
+  .hud-side.right .m-label { display: none; }
+  #alt { padding: 2px 9px; }
+}

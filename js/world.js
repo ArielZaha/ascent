@@ -89,19 +89,20 @@ class World {
     this.windParts = [];
     this.tilesDirty = true;
     // exit doorway: a glowing gate keeps it shut until the right word is found
-    this.exitRow = def.exit; this.exitOpen = false; this.solved = false; this.gateAnim = 0;
-    this.gate = { x: (ROOM_W - 1) * T, y: (def.exit - 2) * T, w: T, h: 3 * T };
+    this.gap = def.gap; this.exitOpen = false; this.solved = false; this.gateAnim = 0;
+    this.gate = { x: def.gap * T, y: 0, w: 2 * T, h: T };   // the shimmering field across the gap in the ceiling
     this.palIdx = 0;
   }
   solve() {
     this.solved = true; this.exitOpen = true;
     for (const g of this.gems) if (g.alive) { g.alive = false; FX.burst(g.x, g.y, 14, ['#ffd166', '#fff'], 70, { g: 120 }); }
-    FX.burst(this.gate.x + 4, this.gate.y + 12, 26, ['#9fe8ff', '#fff', '#5ad1ff'], 90);
+    FX.burst(this.gate.x + 8, this.gate.y + 4, 26, ['#9fe8ff', '#fff', '#5ad1ff'], 90);
   }
 
   // ---------- collision ----------
   tileSolid(tx, ty) {
-    if (tx < 0 || tx >= ROOM_W || ty < 0) return true;
+    if (tx < 0 || tx >= ROOM_W) return true;
+    if (ty < 0) return !(this.exitOpen && tx >= this.gap && tx < this.gap + 2);   // the sky above is only open at the gap
     if (ty >= ROOM_H) return false;
     const c = this.grid[ty][tx];
     if (c === '#' || c === 'X') return true;

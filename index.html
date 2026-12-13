@@ -24,6 +24,7 @@
       <span class="chip streak" title="First-try streak"><svg viewBox="0 0 10 10"><path d="M5 0l1 3 3 1-2 2 1 4-3-2-3 2 1-4-2-2 3-1z" fill="currentColor"/></svg><b id="streak">0</b></span>
     </div>
   </div>
+  <div id="gauge" title="Your climb up the mountain"><i id="gauge-fill"></i><em id="gauge-dot"></em><span class="g-top">▲</span><span class="g-lap" id="gauge-lap"></span></div>
   <div id="def-card">
     <div class="def-label" id="def-label">Find the word that means</div>
     <div id="def-text"></div>
@@ -31,6 +32,7 @@
     <div id="def-pips" class="pips"></div>
   </div>
   <div class="hud-side right">
+    <div id="alt" title="Altitude"><span class="alt-ic">▲</span><b id="alt-val">1,200</b><span class="alt-m">m</span></div>
     <div id="timer" class="hidden">0:00.0</div>
     <div class="m-label">Mastered <b id="mastery-text"></b></div>
     <div class="m-bar"><i id="mastery-bar"></i></div>
@@ -146,7 +148,7 @@
 <div id="how" class="panel hidden">
   <div class="sheet">
     <h2>How to play</h2>
-    <p class="lead">Each room shows a definition. Three golden crystals float around it, each with a word. Climb to the one that matches, then walk out through the doorway that opens.
+    <p class="lead">Each room shows a definition. Three golden crystals float around it, each with a word. Climb to the one that matches, then climb out through the glowing gap in the ceiling. The next room is right above you, so the whole game is one long climb up the mountain.
       A wrong crystal shatters and shows you what <i>that</i> word means. Words you get right on the first try move up in memory;
       the ones you miss come back more often until they stick.</p>
     <div class="keys">
@@ -160,7 +162,7 @@
     <ul class="tips">
       <li>Your hair is <b class="red">red</b> when you have a dash, <b class="blue">blue</b> when it is spent, <b class="pink">pink</b> with two. Touch the ground to get it back.</li>
       <li>The smooth, glassy walls at the edge of every room are too slick to grab. Real rock is not.</li>
-      <li>Find the right word and the glowing doorway on the right opens. Walk through and the next room scrolls in. Dying only sends you back to the start of the room you are in.</li>
+      <li>Find the right word and the glowing gap in the ceiling opens. Climb out through it and the view rises into the next room, 100 metres higher. Dying only sends you back to the start of the room you are in.</li>
       <li>Hold jump longer to jump higher. Hold <kbd>↓</kbd> while falling to fall faster.</li>
       <li><b>Super jump:</b> dash sideways along the ground, then jump: a long, fast leap.</li>
       <li><b>Wavedash:</b> dash diagonally down into the ground, then jump while sliding: a low, very fast leap. Slides also fit under low gaps.</li>
