@@ -446,7 +446,7 @@ function boot() {
     : `${VOCAB.length} words to master · ${TOTAL_ROOMS} rooms · 3 chapters`;
   drawOru($('title-oru'), false);
 
-  const on = (id, fn) => $(id).addEventListener('click', e => { Sound.init(); fn(e); });
+  const on = (id, fn) => $(id).addEventListener('click', e => { try { Sound.init(); } catch (err) { /* no audio on this device: keep going */ } fn(e); });
   on('btn-play', () => Game.start());
   on('btn-journal', () => Game.openPanel('journal'));
   on('btn-shop', () => Game.openPanel('shop'));
